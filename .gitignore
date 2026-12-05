@@ -1,0 +1,4 @@
+node_modules/
+*.bak-*
+*.tmp
+.patch-keeper-home/

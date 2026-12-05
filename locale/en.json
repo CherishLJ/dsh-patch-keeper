@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Patch keeper",
+    "description": "Keeps exact-string local patches applied to other plugins' installed files, repairs what a pnpm install dropped, and reports conflicts instead of writing over upstream changes. Also turns Agent Teams on for every root Session as it mounts.",
+    "detail": "docs/DETAIL.md"
+  }
+}

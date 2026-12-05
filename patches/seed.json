@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "patches": [
+    {
+      "id": "ds-bot-allow-subagents",
+      "package": "ds-bot",
+      "title": "Bot 可派子代理（0.4.7，config.allowSubagents 开关）",
+      "note": "让 bot.allowSubagents=true 放行原生 delegation 工具。0.4.7 仍保持 7 处锚点；插件按 ds-bot 版本缓存上游判定，升级后自动复验，上游真实现该功能时自动退役。",
+      "enabled": true,
+      "edits": [
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: config-driven hidden sets (0.4.4)",
+          "old": "const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]\nconst HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()\nconst HIDDEN_SECTIONS = new Set([...HIDDEN_TOOLS.map(name => `tool:${name}`), 'tool:goal', 'team:policy'])\n",
+          "new": "// LOCAL PATCH (WSL, 2026-12-01): delegation remains the upstream default; only\n// `allowSubagents: true` opts a Bot into native DSH subagents/teammates/workflows.\n// Keep these helper names distinct from upstream's hiddenToolsFor(id).\nconst BASE_HIDDEN_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]\n// Everything below is computed per profile from `rt.config`, never at module scope: a\n// module-level HIDDEN_TOOLS / HIDDEN_SECTIONS would be evaluated without config and freeze\n// the upstream \"hide delegation\" answer, silently disabling this opt-in for any later edit\n// that reads the constant instead of the helper.\nconst hiddenGroupsFor = (rt) => rt?.config?.allowSubagents === true\n  ? [BASE_HIDDEN_GROUPS[0]]\n  : BASE_HIDDEN_GROUPS\nconst hiddenListFor = (rt) => hiddenGroupsFor(rt).flat()\nconst hiddenSectionsFor = (rt) => new Set([...hiddenListFor(rt).map(name => `tool:${name}`), 'tool:goal', 'team:policy'])\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: mask per-profile groups (0.4.4 denied/pending form)",
+          "old": "    const groups = HIDDEN_TOOL_GROUPS\n      .map(group => group.filter(name => !denied.has(name) && !held.added?.has(name)\n        && (initial ? (served === undefined || served.has(name)) : pending.has(name))))\n      .filter(group => group.length > 0)\n",
+          "new": "    const groups = hiddenGroupsFor(rt)\n      .map(group => group.filter(name => !denied.has(name) && !held.added?.has(name)\n        && (initial ? (served === undefined || served.has(name)) : pending.has(name))))\n      .filter(group => group.length > 0)\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: name the tools actually hidden in the warn log",
+          "old": "      rt.warn('ds-bot: hiding %s on agent/created failed: %s', HIDDEN_TOOLS.join(', '), error)\n",
+          "new": "      rt.warn('ds-bot: hiding %s on agent/created failed: %s', hiddenListFor(rt).join(', '), error)\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: filter with per-profile lists and sections",
+          "old": "    const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])\n",
+          "new": "    const hidden = new Set([...hiddenListFor(rt), ...hiddenSessionTools(id)])\n    const hiddenSections = hiddenSectionsFor(rt)\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: drop only sections hidden for this profile",
+          "old": "      if (HIDDEN_SECTIONS.has(name)) return true\n",
+          "new": "      if (hiddenSections.has(name)) return true\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: upstream aggregate includes configured base set",
+          "old": "  const hiddenToolsFor = id => new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])\n",
+          "new": "  const hiddenToolsFor = id => new Set([...hiddenListFor(rt), ...hiddenSessionTools(id)])\n"
+        },
+        {
+          "file": "src/host/tools.js",
+          "name": "subagent: let the guard pass when opted in",
+          "old": "    return DELEGATION_TOOLS.includes(exec.name) ? DELEGATION_REFUSAL : undefined\n",
+          "new": "    if (rt?.config?.allowSubagents === true) return undefined\n    return DELEGATION_TOOLS.includes(exec.name) ? DELEGATION_REFUSAL : undefined\n"
+        }
+      ],
+      "retired": false,
+      "upstream": {
+        "assess": "ds-bot"
+      }
+    },
+    {
+      "id": "ds-bot-idle-ack",
+      "package": "ds-bot",
+      "title": "防空转：状态词统一成一个 progress digest（0.4.3 硬信号版）",
+      "note": "0.4.3 删掉了 IDLE_ACK_WORDS / isIdleRelayText 整套词表机制，改用硬信号 recordProgressCheck；而它比较的是回复文本 digest，所以「已完成→已收到→已知悉」轮换同义词会把计数每次重置回 1，空转永远不触发。补丁把整段只由状态词构成的回复折叠成同一个 digest，任何一串状态词都算同一个未解决步骤；整段必须匹配，所以「已完成，下一步部署」仍是真实内容、保留自己的 digest。",
+      "enabled": false,
+      "edits": [
+        {
+          "file": "src/host/groups.js",
+          "name": "idle-ack: collapse a status-only body to one progress digest (0.4.3)",
+          "old": "const digestOf = text => createHash('sha256').update(String(text ?? '')).digest('hex').slice(0, 16)",
+          "new": "const digestOf = text => createHash('sha256').update(String(text ?? '')).digest('hex').slice(0, 16)\n// LOCAL PATCH (WSL, 2026-12-01): a Bot that only posts a status word (\"已完成\" / \"已收到\" /\n// \"待命\") is not making progress. Upstream's hard-signal stagnation compares the reply text\n// digest, so rotating synonyms (\"已完成\" -> \"已收到\" -> \"已知悉\") resets the counter and the\n// round spins forever. Collapse every status-only body to ONE digest so a run of them counts\n// as the same unresolved step. The whole body must match, so \"已完成，下一步部署\" is real\n// content and keeps its own digest.\nconst IDLE_STATUS_BODY = /^(?:(?:已?收到|已?完成|已?知悉|已?了解|收到|好的|好|明白|明白了|了解|了解了|知道了|没问题|谢谢|多谢|感谢|辛苦了|辛苦|完毕|完成|收工|完|结束|静默|待命|暂无待办|没有待办|不用再回|不用回|不用等|好嘞|行|ok|okay|got\\s+it|understood|noted|thanks|thank\\s+you|no\\s+problem|roger|ack|done|all\\s+done|all\\s+good|sounds\\s+good|wrapping\\s+up|no\\s+reply\\s+needed)(?:[\\s，,、。.!！~～：:；;]+|$))+$/i\nconst isIdleStatusBody = text => IDLE_STATUS_BODY.test(String(text ?? '').trim())\nconst IDLE_STATUS_DIGEST = 'idle-status-body'"
+        },
+        {
+          "file": "src/host/groups.js",
+          "name": "idle-ack: route status-only bodies to that digest",
+          "old": "    const outputDigest = digestOf(String(text ?? '').trim().replace(/\\s+/g, ' '))",
+          "new": "    const outputDigest = isIdleStatusBody(text) ? IDLE_STATUS_DIGEST : digestOf(String(text ?? '').trim().replace(/\\s+/g, ' '))"
+        }
+      ],
+      "retired": true,
+      "retireReason": "2026-12-05 用户要求下线；Win 侧已移除，WSL 不再需要。"
+    },
+    {
+      "id": "dsh-grok-kit-foreign-request",
+      "package": "dsh-grok-kit",
+      "title": "xAI 请求兼容 foreign Request（undici 跨副本，2026-12-02）",
+      "note": "grok-kit 自带一份 undici（8.x），它的 fetch 只接受自己那份 undici 的 Request 实例；任何把 globalThis.fetch 包一层、并用 new Request(...) 重建参数的插件（请求录制/遥测层）会把一个 foreign Request 传进本插件的 xAI 分支，于是 fetch 直接抛 Failed to parse URL from [object Request] (ERR_INVALID_URL)，所有 api.x.ai 调用在发出前就死掉；非 xAI URL 不受影响（它们走 base fetch，原生实现，认 Request）。实测：undici8.fetch(native Request) -> ERR_INVALID_URL；同一请求改写成 { url, method, headers, body } 后 -> 200。本补丁在 hook 里把 foreign Request 归一化成 url + init（保留 method/headers/body/signal，body 用 duplex:'half' 传流），自家 undici Request 与字符串/URL 原样透传。上游修好（自带 Request 判定或改用 global fetch 的 Request）后退役本补丁。",
+      "enabled": false,
+      "edits": [
+        {
+          "file": "lib/index.js",
+          "name": "xai-hook: import undici's own Request for the instanceof check",
+          "old": "import { Agent, ProxyAgent, fetch as fetch$1 } from \"undici\";\n",
+          "new": "import { Agent, ProxyAgent, Request as UndiciRequest, fetch as fetch$1 } from \"undici\";\n"
+        },
+        {
+          "file": "lib/index.js",
+          "name": "xai-hook: adopt a foreign Request before undici's fetch sees it",
+          "old": "function installXaiFetchHook() {\n\tif (hookOwners === 0) {\n\t\toriginalFetch = globalThis.fetch;\n\t\tconst base = originalFetch.bind(globalThis);\n\t\tconst wrapper = ((input, init) => {\n\t\t\tif (proxyAgent !== null && isXaiProxyTarget(input)) return fetch$1(input, {\n\t\t\t\t...init ?? {},\n\t\t\t\tdispatcher: proxyAgent\n\t\t\t});\n\t\t\treturn base(input, init);\n\t\t});\n\t\t",
+          "new": "/**\n* LOCAL PATCH (WSL, 2026-12-02): this plugin's `undici` is a SEPARATE copy from\n* the runtime the request objects come from. `undici`'s fetch accepts only ITS\n* OWN Request; handed a foreign one it throws `Failed to parse URL from\n* [object Request]` (ERR_INVALID_URL). Anything that wraps `globalThis.fetch`\n* and rebuilds the argument as `new Request(...)` -- a request recorder or\n* telemetry layer, say -- therefore passes a foreign Request into the xAI\n* branch, so every api.x.ai call dies before it leaves the process while\n* non-xAI URLs keep working (they go to the global fetch untouched).\n* Verified before/after: undici8.fetch(native Request) -> ERR_INVALID_URL;\n* the same request as { url, method, headers, body } -> 200.\n*\n* Returns [input, init] ready for undici's fetch. A plain string/URL and an\n* undici Request of our own pass through with the caller's init untouched.\n*/\nfunction adoptForeignRequest(input, init) {\n\tif (typeof Request === \"undefined\" || !(input instanceof Request)) return [input, init];\n\tif (input instanceof UndiciRequest) return [input, init];\n\tconst merged = {\n\t\tmethod: init?.method ?? input.method,\n\t\theaders: init?.headers ?? input.headers\n\t};\n\tif (init?.body !== void 0) merged.body = init.body;\n\telse if (input.body !== null && input.bodyUsed !== true) {\n\t\tmerged.body = input.body;\n\t\tmerged.duplex = \"half\";\n\t}\n\tconst signal = init?.signal ?? input.signal;\n\tif (signal !== void 0 && signal !== null) merged.signal = signal;\n\tif (init?.redirect !== void 0) merged.redirect = init.redirect;\n\tif (init?.credentials !== void 0) merged.credentials = init.credentials;\n\treturn [input.url, merged];\n}\nfunction installXaiFetchHook() {\n\tif (hookOwners === 0) {\n\t\toriginalFetch = globalThis.fetch;\n\t\tconst base = originalFetch.bind(globalThis);\n\t\tconst wrapper = ((input, init) => {\n\t\t\tif (proxyAgent !== null && isXaiProxyTarget(input)) {\n\t\t\t\tconst [nextInput, nextInit] = adoptForeignRequest(input, init);\n\t\t\t\treturn fetch$1(nextInput, {\n\t\t\t\t\t...nextInit ?? {},\n\t\t\t\t\tdispatcher: proxyAgent\n\t\t\t\t});\n\t\t\t}\n\t\t\treturn base(input, init);\n\t\t});\n\t\t"
+        }
+      ],
+      "retired": true,
+      "retireReason": "2026-12-05 用户要求下线；目标包已从 WSL profile 卸载。"
+    }
+  ]
+}
