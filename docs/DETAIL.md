@@ -168,7 +168,7 @@ Team 开着 **不等于** Bot 能派子代理。ds-bot 上游把委派工具对 
 profile 依赖从 `link:` 改为 `file:`：
 
 ```json
-"@local/dsh-patch-keeper": "file:/home/jie/.dsh/bot/workspace/dsh-patch-keeper"
+"@local/dsh-patch-keeper": "file:$DSH_HOME/bot/workspace/dsh-patch-keeper"
 ```
 
 这样 pnpm 会在 profile 的 `node_modules` 中安装真实目录，并由 pnpm 建立 peer 依赖链接，不再依赖 DSH loader 对 symlink realpath 的特殊解析。
@@ -176,7 +176,7 @@ profile 依赖从 `link:` 改为 `file:`：
 修改源码后运行：
 
 ```bash
-/home/jie/.dsh/bot/workspace/dsh-patch-keeper/scripts/deploy.sh
+$DSH_HOME/bot/workspace/dsh-patch-keeper/scripts/deploy.sh
 ```
 
 该脚本在目标 profile 执行 `pnpm install --force`，刷新 file 依赖快照与 peer 链接。之后重启 `dsh-wsl.service` 生效。

@@ -17,7 +17,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "scripts",
+    "skills"
   ],
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": "*",

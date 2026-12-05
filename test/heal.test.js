@@ -67,10 +67,10 @@ test('conflict is refused without writing', async () => {
 test('restart handoff targets the issuing WSL session exactly once', async () => {
   const root = mkdtempSync(join(tmpdir(), 'patchkeeper-handoff-'))
   const file = join(root, 'pending.json')
-  writeFileSync(file, JSON.stringify({ version: 1, profileDir: '/home/jie/.dsh/profiles/web', sessionId: 'session-wsl', prompt: 'continue' }))
+  writeFileSync(file, JSON.stringify({ version: 1, profileDir: '$DSH_HOME/profiles/web', sessionId: 'session-wsl', prompt: 'continue' }))
   const calls = []
   const ctx = { get: (name) => name === 'sessionController' ? { prompt: async (request) => { calls.push(request); return { accepted: true } } } : undefined }
-  const result = await consumeRestartHandoff(ctx, '/home/jie/.dsh/profiles/web', { file, receiptFile: join(root, 'receipt.json') })
+  const result = await consumeRestartHandoff(ctx, '$DSH_HOME/profiles/web', { file, receiptFile: join(root, 'receipt.json') })
   assert.equal(result.state, 'delivered')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].sessionId, 'session-wsl')
