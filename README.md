@@ -25,7 +25,7 @@ dsh plugin --profile web add github:CherishLJ/dsh-patch-keeper
 或下载 Release 中的插件包后安装：
 
 ```bash
-dsh plugin --profile web add ./local-dsh-patch-keeper-1.1.1.tgz
+dsh plugin --profile web add ./local-dsh-patch-keeper-1.1.2.tgz
 ```
 
 ## 配置

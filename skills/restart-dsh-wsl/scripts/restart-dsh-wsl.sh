@@ -158,11 +158,11 @@ EOF
     active="$(systemctl is-active "$SERVICE" || true)"
     port_ok=0
     if ss -ltn 2>/dev/null | grep -q "127.0.0.1:$PORT"; then port_ok=1; fi
-    handoff_state="none"
-    if [[ -e "$HANDOFF" ]]; then handoff_state="pending"; fi
-    receipt_state="none"
+    pending_handoff_state="absent"
+    if [[ -e "$HANDOFF" ]]; then pending_handoff_state="pending"; fi
+    receipt_state="absent"
     if [[ -e "$RECEIPT" ]]; then receipt_state="present"; fi
-    echo "result=$result active=$active port_ok=$port_ok handoff=$handoff_state receipt=$receipt_state"
+    echo "result=$result active=$active port_ok=$port_ok pending_handoff=$pending_handoff_state receipt=$receipt_state"
     if [[ "$result" == *"RESULT=OK"* && "$active" == "active" && $port_ok -eq 1 ]]; then
       echo "PASS"
       exit 0
