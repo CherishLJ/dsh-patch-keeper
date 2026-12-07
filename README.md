@@ -22,11 +22,20 @@ WSL /  headless DSH 使用的本地补丁管家：精确字符串补丁、版本
 dsh plugin --profile web add github:CherishLJ/dsh-patch-keeper
 ```
 
+要固定到具体版本（profile 的依赖钉的是 tag，**只推 main 不会让 profile 用到新内容**）：
+
+```bash
+dsh plugin --profile web add github:CherishLJ/dsh-patch-keeper#v1.2.0
+```
+
 或下载 Release 中的插件包后安装：
 
 ```bash
-dsh plugin --profile web add ./local-dsh-patch-keeper-1.1.2.tgz
+dsh plugin --profile web add ./local-dsh-patch-keeper-1.2.0.tgz
 ```
+
+> 升级插件后要**重新解析锁文件**：`pnpm install` 不会重新解析已锁定的 Git 依赖，
+> 得用 `pnpm update "@local/dsh-patch-keeper"` 才会切到新 tag。
 
 ## 配置
 
@@ -41,6 +50,12 @@ $DSH_HOME/patches/registry.json
 ```bash
 node bin/patch-keeper.mjs sync
 ```
+
+> ⚠️ `sync` 是**整体覆盖**（`copyFileSync(seed, registry)`），不是合并 ——
+> 只写在 registry 里、没写进 `patches/seed.json` 的补丁会被它抹掉。
+> **新补丁必须同时登记进 `patches/seed.json`**，而且仓库那份与 profile 里已安装副本那份
+> **两处都要写**（插件是 pnpm 装的独立副本，`defaultSeedPath()` 指向已安装副本）。
+> `sync` 会先自动备份 registry 到 `registry.json.bak-<时间戳>`。
 
 ## WSL 重启续跑
 
