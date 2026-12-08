@@ -139,6 +139,25 @@
         }
       ],
       "retired": false
+    },
+    {
+      "id": "ds-bot-bot-session-compact-command-gate",
+      "package": "ds-bot",
+      "title": "Bot 会话内 /compact 不被命令护盾拦截（0.4.7）",
+      "note": "上游 ds-bot 的 src/host/agent-commands.js 给 Bot 会话（含群自身会话）注册同名影子命令，handler 直接返回 'The DSH /compact command does not run in a Bot's chat.'——这发生在 DSH 命令层，早于 parts.js 的 engine.compactNow，所以另两条压缩补丁在那条路径上根本走不到。本补丁在影子注册循环里跳过 compact 一个名字，其余 DSH 命令（goal/plan/export 等）维持原样拒绝；放行后 compact 落到 engine.compactNow，由 ds-bot-bot-session-manual-compact 接管走 condenseRange → writeCheckpoint。",
+      "enabled": true,
+      "edits": [
+        {
+          "file": "src/host/agent-commands.js",
+          "name": "跳过 compact 的命令影子",
+          "old": "    for (const definition of definitions) {\n      try {\n",
+          "new": "    for (const definition of definitions) {\n      // LOCAL PATCH (WSL, 2026-12-08): let an explicit /compact reach DS Bot's own\n      // checkpoint path instead of stopping at this shield.\n      //\n      // The shield exists because DSH's slash commands are not meant to act on a Bot's\n      // Session -- the client keeps those controls on DS Bot's own panels. `/compact` is\n      // the one exception in substance: DS Bot already has a compaction path for a Bot\n      // Session (the context steward runs it), it just never fires before the steward's\n      // own check line, so a Session can reach 477k tokens with no handoff and no\n      // checkpoint (#1409) and the user is left with no way to make room by hand.\n      // Refusing the command here removes only the manual trigger, not a safety property:\n      // the engine call it would make is the same one DS Bot makes for itself, and\n      // `parts.js` routes a Bot target's summary to `writeCheckpoint`.\n      //\n      // Narrow on purpose: only `compact` loses its shadow. Every other DSH command keeps\n      // the refusal, and the `compact` row simply keeps the host's own handler and\n      // description instead of the \"not available\" copy.\n      if (definition.name === 'compact') continue\n      try {\n"
+        }
+      ],
+      "retired": false,
+      "upstream": {
+        "assess": "ds-bot"
+      }
     }
   ]
 }
