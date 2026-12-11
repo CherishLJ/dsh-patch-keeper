@@ -158,6 +158,39 @@
       "upstream": {
         "assess": "ds-bot"
       }
+    },
+    {
+      "id": "workbuddy-remote-bridge-build",
+      "package": "workbuddy-to-dsh",
+      "title": "WorkBuddy 纯客户端模式不误报「桥是旧构建」",
+      "note": "autoStart=false 时本机不托管桥（桥在 Windows 宿主上跑）。此时用本地脚本指纹比对远端桥的 build 必然不等（换行符差异），上游却报成「桥进程还是旧构建」并给出无法执行的「重启桥」。本补丁把这种情况标记为 remote（仅提示，不需处理），不再当作 stale。",
+      "enabled": true,
+      "edits": [
+        {
+          "file": "dsh-plugin/lib/bridge.mjs",
+          "name": "buildDiff: autoStart=false 时不判 stale",
+          "old": "  buildDiff(health) {\n    const expected = this.expectedBuild();\n    if (!expected) return { expected: '', actual: String(health?.build || ''), stale: false };\n    const actual = String(health?.build || '');\n    return { expected, actual, stale: actual !== expected };\n  }\n",
+          "new": "  buildDiff(health) {\n    const expected = this.expectedBuild();\n    if (!expected) return { expected: '', actual: String(health?.build || ''), stale: false };\n    const actual = String(health?.build || '');\n    /*\n     * LOCAL PATCH (WSL, 2026-12-11): a host with `autoStart: false` is a pure\n     * client of a bridge that runs somewhere else (the Windows desktop host).\n     * Comparing *this* machine's script hash against *that* bridge's build is\n     * meaningless there: both files are the same upstream commit, but the two\n     * machines may store them with different line endings, so the hashes differ\n     * for a reason that has nothing to do with the bridge being stale.\n     *\n     * Before this patch the mismatch was reported as \"the bridge process is\n     * still an old build\", with a \"restart the bridge\" action. On a pure client\n     * that action cannot work: this host does not own the bridge process, and\n     * `stop()` refuses to kill a pid it did not spawn.\n     *\n     * So when this host does not manage the bridge, a mismatch is reported as\n     * `remote` — informational, not actionable — and never as `stale`.\n     */\n    if (this.autoStart === false) {\n      return { expected, actual, stale: false, remote: actual !== expected };\n    }\n    return { expected, actual, stale: actual !== expected };\n  }\n"
+        },
+        {
+          "file": "dsh-plugin/lib/bridge.mjs",
+          "name": "probe: 透传 remote 标记",
+          "old": "        bridgeBuild: diff.actual,\n        expectedBuild: diff.expected,\n        staleBuild: diff.stale,\n      };\n",
+          "new": "        bridgeBuild: diff.actual,\n        expectedBuild: diff.expected,\n        staleBuild: diff.stale,\n        /*\n         * LOCAL PATCH (WSL, 2026-12-11): `remote` means the bridge on this port\n         * belongs to another host (this one has autoStart: false). The mismatch\n         * is informational, not a stale build to fix here.\n         */\n        remoteBuildDiffers: diff.remote === true,\n      };\n"
+        },
+        {
+          "file": "dsh-plugin/lib/index.js",
+          "name": "status: 透传 remoteBuildDiffers",
+          "old": "        staleBuild: probe.staleBuild === true,\n      },\n",
+          "new": "        staleBuild: probe.staleBuild === true,\n        /*\n         * LOCAL PATCH (WSL, 2026-12-11): see bridge.mjs — on a pure client the\n         * build difference comes from the remote host, so it is informational.\n         */\n        remoteBuildDiffers: probe.remoteBuildDiffers === true,\n      },\n"
+        },
+        {
+          "file": "dsh-plugin/lib/client.js",
+          "name": "概览页: 远端桥指纹差异改为 info 提示",
+          "old": "      if (status?.bridge?.staleBuild) {\n        alerts.push({\n          tone: 'warn',\n          text: '桥进程还是旧构建（升级后旧进程仍在服务），重启桥后新逻辑才会生效',\n          action: 'restart',\n        });\n      }\n",
+          "new": "      if (status?.bridge?.staleBuild) {\n        alerts.push({\n          tone: 'warn',\n          text: '桥进程还是旧构建（升级后旧进程仍在服务），重启桥后新逻辑才会生效',\n          action: 'restart',\n        });\n      }\n      /*\n       * LOCAL PATCH (WSL, 2026-12-11): a pure client (autoStart: false) talks to\n       * a bridge that another host owns. Its \"stale build\" warning is derived\n       * from comparing this machine's script hash against that bridge's build,\n       * which differs for benign reasons (line endings) even when both sides run\n       * the same upstream commit. Restarting is not an option here either: this\n       * host did not spawn the bridge and must not kill it.\n       *\n       * Report it as a plain note instead of an action item.\n       */\n      if (status?.bridge?.remoteBuildDiffers) {\n        alerts.push({\n          tone: 'info',\n          text: '桥运行在另一台主机上（当前主机不托管桥），构建指纹与本地脚本不同属正常，无需处理',\n          action: null,\n        });\n      }\n"
+        }
+      ]
     }
   ]
 }

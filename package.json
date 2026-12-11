@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-patch-keeper",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "Version-aware exact-string patch keeper with self-healing, retirement, watch mode, WSL restart continuation and pnpm file: deployment. Ships the Bot-session /compact, checkpoint-route-fallback and compact-command-gate patches in its seed registry.",
+  "description": "Version-aware exact-string patch keeper with self-healing, retirement, watch mode, WSL restart continuation and remote-bridge build handling.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

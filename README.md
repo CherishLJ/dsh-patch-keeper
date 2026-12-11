@@ -2,6 +2,17 @@
 
 WSL /  headless DSH 使用的本地补丁管家：精确字符串补丁、版本感知自愈、退役还原、运行中监视，以及 WSL 服务重启后的原会话续跑。
 
+
+## 代码仓与版本
+
+本插件**不在本机维护代码仓**。源码与发布都在 GitHub：
+
+- 仓库：<https://github.com/CherishLJ/dsh-patch-keeper>
+- 安装：`dsh plugin --profile web add github:CherishLJ/dsh-patch-keeper`
+
+任何改动都会发布新版本号；**大版本号与次版本号由 agent 自主决定**（行为不兼容或移除既有能力 → 升大版本号；新增能力或修 bug → 升次版本号）。
+
+
 ## 功能
 
 - 启动时自动重放安全补丁
