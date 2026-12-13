@@ -145,6 +145,22 @@
           "new": "      if (status?.bridge?.staleBuild) {\n        alerts.push({\n          tone: 'warn',\n          text: '桥进程还是旧构建（升级后旧进程仍在服务），重启桥后新逻辑才会生效',\n          action: 'restart',\n        });\n      }\n      /*\n       * LOCAL PATCH (WSL, 2026-12-11): a pure client (autoStart: false) talks to\n       * a bridge that another host owns. Its \"stale build\" warning is derived\n       * from comparing this machine's script hash against that bridge's build,\n       * which differs for benign reasons (line endings) even when both sides run\n       * the same upstream commit. Restarting is not an option here either: this\n       * host did not spawn the bridge and must not kill it.\n       *\n       * Report it as a plain note instead of an action item.\n       */\n      if (status?.bridge?.remoteBuildDiffers) {\n        alerts.push({\n          tone: 'info',\n          text: '桥运行在另一台主机上（当前主机不托管桥），构建指纹与本地脚本不同属正常，无需处理',\n          action: null,\n        });\n      }\n"
         }
       ]
+    },
+    {
+      "id": "modsearch-web-providers",
+      "package": "@liustack/modsearch",
+      "title": "Web 搜索与抓取统一走 modsearch",
+      "note": "profile 不再覆盖 web 配置；由 modsearch bundle 提供 searchProvider: modsearch，并由本补丁把 fetchProvider 从上游默认的 http 固定为 modsearch。这样搜索引擎相关配置由 patch-keeper 跨升级维护；上游改写锚点时按 conflict 响亮失败。",
+      "enabled": true,
+      "edits": [
+        {
+          "file": "cordis.patch.yml",
+          "name": "search/fetch providers: keep both on modsearch",
+          "old": "    searchProvider: modsearch\n    fetchProvider: http\n",
+          "new": "    searchProvider: modsearch\n    fetchProvider: modsearch\n"
+        }
+      ],
+      "retired": false
     }
   ]
 }
