@@ -36,6 +36,16 @@ test('dry run does not write; unsupported platform is a no-op', async () => {
   assert.equal(unsupported.action, 'unsupported-platform')
 })
 
+test('a target without VERSION is never overwritten', async () => {
+  const f = fixture('linux')
+  const target = join(f.targetRoot, '.agents/skills', f.skill)
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'SKILL.md'), 'user-edited\n')
+  const result = await deployRestartSkill({ ...f })
+  assert.equal(result.action, 'up-to-date')
+  assert.equal(readFileSync(join(target, 'SKILL.md'), 'utf8'), 'user-edited\n')
+})
+
 function existsSyncSafe(path) {
   try { readFileSync(path); return true } catch { return false }
 }

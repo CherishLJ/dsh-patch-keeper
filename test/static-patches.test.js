@@ -10,8 +10,12 @@ import { activePatches, patchApplicability, PATCHES } from '../lib/patches.js'
 import { parseProfileConfig } from '../lib/profile-config.js'
 import { heal } from '../lib/heal.js'
 import { applyPatch, inspectPatch, revertPatch } from '../lib/patch.js'
+import { readFileSync as readFile, existsSync } from 'node:fs'
 
-const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
 test('every static edit has unique find and marker in its own fixture', () => {
   const ids = new Set()
@@ -31,6 +35,27 @@ test('every static edit has unique find and marker in its own fixture', () => {
   }
 })
 
+test('pristine 0.4.12, Windows legacy and WSL legacy states are recognized', () => {
+  const pristineRoot = process.env.DSH_PATCH_KEEPER_PRISTINE_ROOT || '/tmp/dsb-pristine-0412/package'
+  const allow = PATCHES.find((patch) => patch.id === 'ds-bot-allow-subagents')
+  const compact = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact')
+  const gate = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact-command-gate')
+  assert.equal(inspectPatch(allow, pristineRoot).state, 'pristine')
+  assert.equal(inspectPatch(compact, pristineRoot).state, 'pristine')
+  assert.equal(inspectPatch(gate, pristineRoot).state, 'pristine')
+
+  if (existsSync('/home/jie/.dsh/profiles/web/node_modules/ds-bot')) {
+    assert.equal(inspectPatch(allow, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
+    assert.equal(inspectPatch(compact, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
+    assert.equal(inspectPatch(gate, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
+  }
+  if (existsSync('/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot')) {
+    assert.equal(inspectPatch(allow, '/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot').state, 'applied')
+    assert.equal(inspectPatch(compact, '/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot').state, 'pristine')
+  }
+  assert.ok(readFile(`${pristineRoot}/src/host/tools.js`, 'utf8').includes('const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]'))
+})
+
 test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pk-gates-'))
   writeFileSync(join(root, 'cordis.patch.yml'), [
@@ -45,7 +70,7 @@ test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () 
   ].join('\n'))
   const config = parseProfileConfig(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'))
   assert.equal(config.workbuddy.autoStart, false)
-  assert.equal(config.bot.allowSubagents, true)
+  assert.equal('bot' in config, false)
 
   const byId = Object.fromEntries((await activePatches({ profileDir: root, platform: 'linux' })).map((x) => [x.patch.id, x]))
   assert.equal(byId['ds-bot-allow-subagents'].gate.enabled, true)
@@ -118,11 +143,12 @@ test('static patches apply, dry-run, and revert in a fake profile', async () => 
 
 test('CLI status is cache-only and --dry-run writes nothing', () => {
   const root = profileWithRemoteBridge()
-  const status = spawnSync(process.execPath, [join(ROOT, 'bin/patch-keeper.mjs'), 'status', '--profile-dir', root], { encoding: 'utf8' })
+  const cli = join(ROOT, 'bin', 'patch-keeper.mjs')
+  const status = spawnSync(process.execPath, [cli, 'status', '--profile-dir', root, '--platform', 'linux'], { encoding: 'utf8' })
   assert.equal(status.status, 0, status.stderr)
   assert.match(status.stdout, /would-apply/)
 
-  const dry = spawnSync(process.execPath, [join(ROOT, 'bin/patch-keeper.mjs'), 'apply', '--profile-dir', root, '--dry-run'], { encoding: 'utf8' })
+  const dry = spawnSync(process.execPath, [cli, 'apply', '--profile-dir', root, '--dry-run', '--platform', 'linux'], { encoding: 'utf8' })
   assert.equal(dry.status, 0, dry.stderr)
   assert.match(dry.stdout, /APPLICABLE/)
   assert.equal(readFileSync(join(root, 'node_modules/workbuddy-to-dsh/dsh-plugin/lib/bridge.mjs'), 'utf8').includes('this.autoStart === false'), false)

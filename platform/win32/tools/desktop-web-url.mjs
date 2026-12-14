@@ -20,7 +20,7 @@ function parseArgs(argv) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
-    process.stdout.write('Usage: node scripts/desktop-web-url.mjs --inspect-port <port> [--base-url http://127.0.0.1:<port>/]\n')
+    process.stdout.write('Usage: node platform/win32/tools/desktop-web-url.mjs --inspect-port <port> [--base-url http://127.0.0.1:<port>/]\n')
     return
   }
   const port = Number(args.inspectPort)

@@ -83,5 +83,5 @@ test('retired patch is restored to pristine', async () => {
   await writeState(statePath(root), current)
   const result = await heal(root, { platform: 'linux' })
   assert.equal(result.items.find((x) => x.id === bridge.id).action, 'retired-reverted')
-  assert.equal(inspectPatch(bridge, join(root, 'node_modules/workbuddy-to-dsh')).state, 'missing')
+  assert.equal(inspectPatch(bridge, join(root, 'node_modules/workbuddy-to-dsh')).state, 'pristine')
 })

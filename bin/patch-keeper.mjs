@@ -9,7 +9,7 @@ import { revertPatch } from '../lib/patch.js'
 const argv = process.argv.slice(2)
 const command = argv[0] ?? 'status'
 if (!['status', 'apply', 'revert'].includes(command)) {
-  console.error('usage: patch-keeper.mjs status|apply|revert [--profile-dir DIR] [--id ID] [--refresh] [--dry-run]')
+  console.error('usage: patch-keeper.mjs status|apply|revert [--profile-dir DIR] [--id ID] [--refresh] [--dry-run] [--platform linux|win32]')
   process.exit(2)
 }
 
@@ -17,12 +17,14 @@ let profileDir = profileDirFromEnv()
 let id
 let refresh = false
 let dryRun = false
+let platform = process.platform
 for (let i = 1; i < argv.length; i++) {
   const flag = argv[i]
   if (flag === '--profile-dir' && argv[i + 1]) profileDir = argv[++i]
   else if (flag === '--id' && argv[i + 1]) id = argv[++i]
   else if (flag === '--refresh') refresh = true
   else if (flag === '--dry-run') dryRun = true
+  else if (flag === '--platform' && argv[i + 1]) platform = argv[++i]
   else { console.error(`unknown argument: ${flag}`); process.exit(2) }
 }
 
@@ -32,14 +34,14 @@ if (command === 'revert' && !id) {
 }
 
 if (command === 'status' || (command === 'apply' && dryRun)) {
-  const summary = await heal(profileDir, { dryRun: true, autoApply: false, id, refresh, allowNetwork: refresh })
+  const summary = await heal(profileDir, { dryRun: true, autoApply: false, id, refresh, allowNetwork: refresh, platform })
   console.log(formatSummary(summary))
   console.log(summary.conflicts.length > 0 ? 'CONFLICT' : summary.wouldChange ? 'APPLICABLE' : 'APPLIED')
   process.exit(summary.conflicts.length > 0 ? 1 : 0)
 }
 
 if (command === 'apply') {
-  const summary = await heal(profileDir, { id, refresh, allowNetwork: refresh })
+  const summary = await heal(profileDir, { id, refresh, allowNetwork: refresh, platform })
   console.log(formatSummary(summary))
   console.log(summary.restartRequired ? 'RESTART_REQUIRED' : 'NO_RESTART_REQUIRED')
   process.exit(summary.conflicts.length > 0 ? 1 : 0)

@@ -99,3 +99,47 @@ test('writeAtomic replaces the file and leaves no temp file', () => {
   assert.equal(readFileSync(path, 'utf8'), 'hello\n')
   assert.deepEqual(readdirSync(join(dir, 'lib')), ['a.js'])
 })
+
+test('legacy markers keep already-patched edits applied and revert cleanly', () => {
+  const legacy = {
+    id: 'legacy',
+    edits: [{
+      file: 'lib/a.js',
+      name: 'legacy marker',
+      marker: 'const NEW = 1',
+      legacyMarkers: ['const LEGACY = 1'],
+      legacyVariants: [{ find: 'const LEGACY = 1', replace: 'const NEW = 1' }],
+      find: 'const A = 1',
+      replace: 'const NEW = 1',
+    }],
+  }
+  const dir = fixture(PRISTINE.replace('const A = 1', 'const LEGACY = 1'))
+  assert.equal(inspectPatch(legacy, dir).state, 'applied')
+  assert.equal(applyPatch(legacy, dir).changed.length, 0)
+  const done = revertPatch(legacy, dir)
+  assert.equal(done.ok, true, done.error)
+  assert.equal(readFileSync(join(dir, 'lib/a.js'), 'utf8'), PRISTINE)
+})
+
+test('a failed multi-file write rolls back every staged file', () => {
+  const multi = {
+    id: 'multi',
+    edits: [
+      { file: 'lib/a.js', name: 'a', marker: 'const A = 9', find: 'const A = 1', replace: 'const A = 9' },
+      { file: 'lib/b.js', name: 'b', marker: 'const B = 9', find: 'const B = 1', replace: 'const B = 9' },
+    ],
+  }
+  const dir = fixture()
+  writeFileSync(join(dir, 'lib/b.js'), 'const B = 1\n')
+  const before = [readFileSync(join(dir, 'lib/a.js'), 'utf8'), readFileSync(join(dir, 'lib/b.js'), 'utf8')]
+  globalThis.__dshPatchKeeperFailWriteAfter = 0
+  try {
+    const done = applyPatch(multi, dir)
+    assert.equal(done.ok, false)
+    assert.match(done.error, /rolled back/)
+  } finally {
+    globalThis.__dshPatchKeeperFailWriteAfter = -1
+  }
+  assert.equal(readFileSync(join(dir, 'lib/a.js'), 'utf8'), before[0])
+  assert.equal(readFileSync(join(dir, 'lib/b.js'), 'utf8'), before[1])
+})

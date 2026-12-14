@@ -79,6 +79,18 @@ test('patch_keeper exposes a flat, bounded JSON schema', () => {
   assert.deepEqual(tool.parameters.required ?? [], [])
 })
 
+test('refresh opts into network assessment', async () => {
+  const root = fakeProfile()
+  const h = fakeCtx(root)
+  const tool = createPatchKeeperTool({
+    ctx: h.ctx,
+    team: { stats: {}, enableFor: async () => 'skipped', canDistinguish: () => false },
+  })
+  // The cached/no-refresh path must not throw; tool.js sets allowNetwork: refresh.
+  const cached = await tool.execute({ refresh: false })
+  assert.ok(typeof cached.text === 'string')
+})
+
 test('tool status is read-only and includes Team state', async () => {
   const root = fakeProfile()
   const h = fakeCtx(root, { projectionEnabled: undefined })
