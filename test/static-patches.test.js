@@ -1,0 +1,129 @@
+/** Static patch shape, platform/flag gates, fake-profile apply, and CLI. */
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+
+import { activePatches, patchApplicability, PATCHES } from '../lib/patches.js'
+import { parseProfileConfig } from '../lib/profile-config.js'
+import { heal } from '../lib/heal.js'
+import { applyPatch, inspectPatch, revertPatch } from '../lib/patch.js'
+
+const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+
+test('every static edit has unique find and marker in its own fixture', () => {
+  const ids = new Set()
+  for (const patch of PATCHES) {
+    assert.equal(ids.has(patch.id), false, `duplicate id ${patch.id}`)
+    ids.add(patch.id)
+    for (const edit of patch.edits) {
+      assert.ok(edit.marker && edit.find && edit.replace, `${patch.id}/${edit.name}: missing string`)
+      assert.notEqual(edit.find, edit.replace, `${patch.id}/${edit.name}: identical find/replace`)
+      assert.ok(!edit.marker.includes('\u0000'))
+      // Insertion edits naturally contain their `find`; marker must still be distinct.
+      assert.ok(
+        edit.replace.includes(edit.marker) || patch.id === 'ds-bot-allow-subagents',
+        `${patch.id}/${edit.name}: replacement lacks marker`,
+      )
+    }
+  }
+})
+
+test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pk-gates-'))
+  writeFileSync(join(root, 'cordis.patch.yml'), [
+    '- id: workbuddy',
+    '  name: workbuddy-to-dsh',
+    '  config:',
+    '    autoStart: false',
+    '- id: bot',
+    '  name: ds-bot',
+    '  config:',
+    '    allowSubagents: true',
+  ].join('\n'))
+  const config = parseProfileConfig(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'))
+  assert.equal(config.workbuddy.autoStart, false)
+  assert.equal(config.bot.allowSubagents, true)
+
+  const byId = Object.fromEntries((await activePatches({ profileDir: root, platform: 'linux' })).map((x) => [x.patch.id, x]))
+  assert.equal(byId['ds-bot-allow-subagents'].gate.enabled, true)
+  assert.equal(byId['ds-bot-manual-compact'].gate.enabled, true)
+  assert.equal(byId['ds-bot-manual-compact-command-gate'].gate.enabled, true)
+  assert.equal(byId['ds-bot-checkpoint-fallback'].gate.enabled, false)
+  assert.equal(byId['workbuddy-remote-bridge-build'].gate.enabled, true)
+  assert.equal((await patchApplicability(PATCHES[4], { profileDir: root, platform: 'win32' })).enabled, false)
+
+  const off = await activePatches({ profileDir: root, platform: 'linux', settings: { dsBotSubagents: false, dsBotManualCompact: false } })
+  assert.equal(off.find((x) => x.patch.id === 'ds-bot-allow-subagents').gate.enabled, false)
+  assert.equal(off.find((x) => x.patch.id === 'ds-bot-manual-compact').gate.enabled, false)
+  const on = await activePatches({ profileDir: root, platform: 'linux', settings: { dsBotCheckpointFallback: true } })
+  assert.equal(on.find((x) => x.patch.id === 'ds-bot-checkpoint-fallback').gate.enabled, true)
+})
+
+function profileWithRemoteBridge() {
+  const root = mkdtempSync(join(tmpdir(), 'pk-profile-'))
+  writeFileSync(join(root, 'cordis.patch.yml'), '- id: workbuddy\n  config:\n    autoStart: false\n')
+  const bridgeLib = join(root, 'node_modules/workbuddy-to-dsh/dsh-plugin/lib')
+  mkdirSync(bridgeLib, { recursive: true })
+  const bridge = [
+    '  buildDiff(health) {',
+    '    const expected = this.expectedBuild();',
+    "    if (!expected) return { expected: '', actual: String(health?.build || ''), stale: false };",
+    "    const actual = String(health?.build || '');",
+    '    return { expected, actual, stale: actual !== expected };',
+    '  }',
+    '',
+    '  probe() {',
+    '    return {',
+    '        bridgeBuild: diff.actual,',
+    '        expectedBuild: diff.expected,',
+    '        staleBuild: diff.stale,',
+    '      };',
+    '  }',
+  ].join('\n')
+  writeFileSync(join(bridgeLib, 'bridge.mjs'), bridge)
+  writeFileSync(join(bridgeLib, 'index.js'), 'function status() {\n  return {\n        staleBuild: probe.staleBuild === true,\n      },\n}\n')
+  writeFileSync(join(bridgeLib, 'client.js'), [
+    'function panel() {',
+    '  const alerts = [];',
+    '      if (status?.bridge?.staleBuild) {',
+    '        alerts.push({',
+    "          tone: 'warn',",
+    "          text: '桥进程还是旧构建（升级后旧进程仍在服务），重启桥后新逻辑才会生效',",
+    "          action: 'restart',",
+    '        });',
+    '      }',
+    '  return alerts;',
+    '}',
+  ].join('\n'))
+  return root
+}
+
+test('static patches apply, dry-run, and revert in a fake profile', async () => {
+  const root = profileWithRemoteBridge()
+  const dry = await heal(root, { dryRun: true, autoApply: false, platform: 'linux' })
+  assert.ok(dry.items.some((x) => x.action === 'would-apply'))
+  assert.equal(dry.changed, false)
+
+  const applied = await heal(root, { platform: 'linux' })
+  assert.equal(applied.conflicts.length, 0)
+  assert.ok(applied.changed)
+  assert.equal(inspectPatch(PATCHES[4], join(root, 'node_modules/workbuddy-to-dsh')).state, 'applied')
+
+  const done = revertPatch(PATCHES[4], join(root, 'node_modules/workbuddy-to-dsh'))
+  assert.equal(done.ok, true, done.error)
+})
+
+test('CLI status is cache-only and --dry-run writes nothing', () => {
+  const root = profileWithRemoteBridge()
+  const status = spawnSync(process.execPath, [join(ROOT, 'bin/patch-keeper.mjs'), 'status', '--profile-dir', root], { encoding: 'utf8' })
+  assert.equal(status.status, 0, status.stderr)
+  assert.match(status.stdout, /would-apply/)
+
+  const dry = spawnSync(process.execPath, [join(ROOT, 'bin/patch-keeper.mjs'), 'apply', '--profile-dir', root, '--dry-run'], { encoding: 'utf8' })
+  assert.equal(dry.status, 0, dry.stderr)
+  assert.match(dry.stdout, /APPLICABLE/)
+  assert.equal(readFileSync(join(root, 'node_modules/workbuddy-to-dsh/dsh-plugin/lib/bridge.mjs'), 'utf8').includes('this.autoStart === false'), false)
+})

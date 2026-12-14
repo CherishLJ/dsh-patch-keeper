@@ -1,6 +1,4 @@
 - insert:
     - id: patch-keeper
       name: '@local/dsh-patch-keeper'
-      config:
-        autoApply: true
-        watch: true
+      config: {}
