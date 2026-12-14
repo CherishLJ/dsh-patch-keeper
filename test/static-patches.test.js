@@ -1,6 +1,6 @@
 /** Static patch shape, platform/flag gates, fake-profile apply, and CLI. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -10,7 +10,7 @@ import { activePatches, patchApplicability, PATCHES } from '../lib/patches.js'
 import { parseProfileConfig } from '../lib/profile-config.js'
 import { heal } from '../lib/heal.js'
 import { applyPatch, inspectPatch, revertPatch } from '../lib/patch.js'
-import { readFileSync as readFile, existsSync } from 'node:fs'
+import { readFileSync as readFile } from 'node:fs'
 
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -36,8 +36,63 @@ test('every static edit has unique find and marker in its own fixture', () => {
   }
 })
 
+test('WSL legacy markers and variants are recognized in compact fixtures', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pk-wsl-legacy-fixture-'))
+  const dsBotDir = join(root, 'node_modules/ds-bot')
+  mkdirSync(join(dsBotDir, 'src/host'), { recursive: true })
+  const allow = PATCHES.find((patch) => patch.id === 'ds-bot-allow-subagents')
+  const compact = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact')
+  const gate = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact-command-gate')
+  const fallback = PATCHES.find((patch) => patch.id === 'ds-bot-checkpoint-fallback')
+  const bridge = PATCHES.find((patch) => patch.id === 'workbuddy-remote-bridge-build')
+  writeFileSync(join(dsBotDir, 'src/host/tools.js'), [
+    '// LOCAL PATCH (WSL, 2026-12-01): delegation remains the upstream default; only',
+    '// `allowSubagents: true` opts a Bot into native DSH subagents/teammates/workflows.',
+    '// Keep these helper names distinct from upstream\'s hiddenToolsFor(id).',
+    'const BASE_HIDDEN_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]',
+    'const hiddenGroupsFor = (rt) => rt?.config?.allowSubagents === true',
+    '  ? [BASE_HIDDEN_GROUPS[0]]',
+    '  : BASE_HIDDEN_GROUPS',
+    'const hiddenListFor = (rt) => hiddenGroupsFor(rt).flat()',
+    "const hiddenSectionsFor = (rt) => new Set([...hiddenListFor(rt).map(name => `tool:${name}`), 'tool:goal', 'team:policy'])",
+    '    const groups = hiddenGroupsFor(rt)',
+    '      .map(group => group.filter(name => !denied.has(name) && !held.added?.has(name)',
+    '        && (initial ? (served === undefined || served.has(name)) : pending.has(name))))',
+    '      .filter(group => group.length > 0)',
+    'hiddenListFor(rt).join(\', \')',
+    'const hidden = new Set([...hiddenListFor(rt), ...hiddenSessionTools(id)])',
+    'if (hiddenSectionsFor(rt).has(name)) return true',
+    'const hiddenToolsFor = id => new Set([...hiddenListFor(rt), ...hiddenSessionTools(id)])',
+    'if (rt?.config?.allowSubagents === true) return undefined',
+  ].join('\n'))
+  writeFileSync(join(dsBotDir, 'src/host/parts.js'), [
+    '// LOCAL PATCH (WSL, 2026-12-07): let /compact work inside a Bot Session.',
+    '// LOCAL PATCH (WSL, 2026-12-07): a Session remembers the model it last called,',
+    'LOCAL PATCH (dsh-patch-keeper): add the Bot current model as checkpoint fallback.',
+    'LOCAL PATCH (dsh-patch-keeper): keep trying the next route.',
+  ].join('\n'))
+  writeFileSync(join(dsBotDir, 'src/host/agent-commands.js'), '// LOCAL PATCH (WSL, 2026-12-08): legacy command gate\n')
+  assert.equal(inspectPatch(allow, dsBotDir).state, 'applied')
+  assert.equal(inspectPatch(compact, dsBotDir).state, 'applied')
+  assert.equal(inspectPatch(gate, dsBotDir).state, 'applied')
+  const fallbackState = inspectPatch(fallback, dsBotDir)
+  assert.equal(fallbackState.state, 'applied', JSON.stringify(fallbackState.files))
+  const bridgeRoot = join(root, 'node_modules/workbuddy-to-dsh/dsh-plugin/lib')
+  mkdirSync(bridgeRoot, { recursive: true })
+  writeFileSync(join(bridgeRoot, 'bridge.mjs'), [
+    '// LOCAL PATCH (WSL, 2026-12-11): legacy remote bridge',
+    'if (this.autoStart === false) {',
+    '      return { expected, actual, stale: false, remote: actual !== expected };',
+    'remoteBuildDiffers: diff.remote === true,',
+  ].join('\n'))
+  writeFileSync(join(bridgeRoot, 'index.js'), 'remoteBuildDiffers: probe.remoteBuildDiffers === true,\n')
+  writeFileSync(join(bridgeRoot, 'client.js'), 'if (status?.bridge?.remoteBuildDiffers) {\n')
+  const bridgeState = inspectPatch(bridge, join(root, 'node_modules/workbuddy-to-dsh'))
+  assert.equal(bridgeState.state, 'applied', JSON.stringify(bridgeState.files))
+})
+
 test('pristine 0.4.12, Windows legacy and WSL legacy states are recognized', () => {
-  const pristineRoot = process.env.DSH_PATCH_KEEPER_PRISTINE_ROOT || '/tmp/dsb-pristine-0412/package'
+  const pristineRoot = join(ROOT, 'test', 'fixtures', 'ds-bot-0.4.12')
   const allow = PATCHES.find((patch) => patch.id === 'ds-bot-allow-subagents')
   const compact = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact')
   const gate = PATCHES.find((patch) => patch.id === 'ds-bot-manual-compact-command-gate')
@@ -45,22 +100,17 @@ test('pristine 0.4.12, Windows legacy and WSL legacy states are recognized', () 
   assert.equal(inspectPatch(compact, pristineRoot).state, 'pristine')
   assert.equal(inspectPatch(gate, pristineRoot).state, 'pristine')
 
-  if (existsSync('/home/jie/.dsh/profiles/web/node_modules/ds-bot')) {
-    assert.equal(inspectPatch(allow, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
-    assert.equal(inspectPatch(compact, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
-    assert.equal(inspectPatch(gate, '/home/jie/.dsh/profiles/web/node_modules/ds-bot').state, 'applied')
-  }
-  if (existsSync('/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot')) {
-    assert.equal(inspectPatch(allow, '/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot').state, 'applied')
-    assert.equal(inspectPatch(compact, '/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot').state, 'pristine')
-  }
-  assert.ok(readFile(`${pristineRoot}/src/host/tools.js`, 'utf8').includes('const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]'))
+  const winLegacyTools = join(ROOT, 'test', 'fixtures', 'win-legacy', 'tools')
+  assert.equal(inspectPatch(allow, winLegacyTools).state, 'applied')
+  const winLegacyParts = join(ROOT, 'test', 'fixtures', 'win-legacy', 'parts')
+  assert.equal(inspectPatch(compact, winLegacyParts).state, 'pristine')
+  assert.ok(readFile(join(pristineRoot, 'src', 'host', 'tools.js'), 'utf8').includes('const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]'))
 })
 
 test('Windows legacy allow-subagents reverts tools.js byte-for-byte', async () => {
-  const legacyTools = '/tmp/win-tools.js'
-  const pristineTools = `${process.env.DSH_PATCH_KEEPER_PRISTINE_ROOT || '/tmp/dsb-pristine-0412/package'}/src/host/tools.js`
-  if (!existsSync(legacyTools) || !existsSync(pristineTools)) return
+  const legacyTools = join(ROOT, 'test', 'fixtures', 'win-legacy', 'tools', 'src', 'host', 'tools.js')
+  const pristineTools = join(ROOT, 'test', 'fixtures', 'ds-bot-0.4.12', 'src', 'host', 'tools.js')
+  assert.ok(existsSync(legacyTools) && existsSync(pristineTools))
   const root = mkdtempSync(join(tmpdir(), 'pk-win-legacy-revert-'))
   const dsBotDir = join(root, 'node_modules/ds-bot')
   mkdirSync(join(dsBotDir, 'src/host'), { recursive: true })
