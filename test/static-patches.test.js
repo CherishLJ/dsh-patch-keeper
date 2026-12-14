@@ -14,6 +14,7 @@ import { readFileSync as readFile, existsSync } from 'node:fs'
 
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
+import { createHash } from 'node:crypto'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -54,6 +55,26 @@ test('pristine 0.4.12, Windows legacy and WSL legacy states are recognized', () 
     assert.equal(inspectPatch(compact, '/mnt/c/Users/15651/.dsh/profiles/desktop/node_modules/ds-bot').state, 'pristine')
   }
   assert.ok(readFile(`${pristineRoot}/src/host/tools.js`, 'utf8').includes('const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]'))
+})
+
+test('Windows legacy allow-subagents reverts tools.js byte-for-byte', async () => {
+  const legacyTools = '/tmp/win-tools.js'
+  const pristineTools = `${process.env.DSH_PATCH_KEEPER_PRISTINE_ROOT || '/tmp/dsb-pristine-0412/package'}/src/host/tools.js`
+  if (!existsSync(legacyTools) || !existsSync(pristineTools)) return
+  const root = mkdtempSync(join(tmpdir(), 'pk-win-legacy-revert-'))
+  const dsBotDir = join(root, 'node_modules/ds-bot')
+  mkdirSync(join(dsBotDir, 'src/host'), { recursive: true })
+  writeFileSync(join(dsBotDir, 'package.json'), JSON.stringify({ name: 'ds-bot', version: '0.4.12' }))
+  writeFileSync(join(dsBotDir, 'src/host/tools.js'), readFileSync(legacyTools))
+  writeFileSync(join(root, 'cordis.patch.yml'), '- id: bot\n  config:\n    allowSubagents: true\n')
+  const allow = PATCHES.find((patch) => patch.id === 'ds-bot-allow-subagents')
+  assert.equal(inspectPatch(allow, dsBotDir).state, 'applied')
+  const done = revertPatch(allow, dsBotDir)
+  assert.equal(done.ok, true, done.error)
+  assert.equal(
+    createHash('sha256').update(readFileSync(join(dsBotDir, 'src/host/tools.js'))).digest('hex'),
+    createHash('sha256').update(readFileSync(pristineTools)).digest('hex'),
+  )
 })
 
 test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () => {
