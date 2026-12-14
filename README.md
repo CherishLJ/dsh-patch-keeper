@@ -6,9 +6,9 @@
 
 - 补丁定义是源码中的静态 `PATCHES`，没有运行时 registry/seed/sync。
 - 只做精确字符串替换；每个 edit 必须有唯一 `find`/`replace` 判定锚点和唯一 `marker` 判定已应用状态；冲突一律不写。
-- 写入使用同目录唯一临时文件 + unlink + rename，断开 pnpm hardlink，不留共享备份。
+- 写入先在同目录预写唯一临时文件，再 rename 提交；提交失败会用预先保存的原始字节和权限恢复，避免半写，同时断开 pnpm hardlink，不留共享备份。
 - Host 只注册一个工具 `patch_keeper`（`status` / `apply` / `revert`）；`status` 同时报告 Agent Teams 状态。
-- CLI 同时支持 `status` / `apply` / `revert`，以及 `--profile-dir` / `--dry-run` / `--refresh`。
+- CLI 同时支持 `status` / `apply` / `revert`，以及 `--profile-dir` / `--dry-run` / `--refresh`。`--platform` 仅用于测试和跨平台维护，常规使用不必传。
 - `status` 默认使用缓存；只有 `refresh: true` 或 `--refresh` 才可能联网检查上游 npm 包。
 
 ## 默认开关

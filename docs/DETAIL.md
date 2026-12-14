@@ -7,7 +7,7 @@
 - 每个 edit 必须唯一命中 `find`（未应用）或 `marker`（已应用）；其他情况一律判冲突，不写盘。
 - `marker` 是唯一权威状态：插入型补丁不能用 find/replace 命中数判断，否则会把刚打好的补丁误判成冲突。
 - 函数替换保留字面 `$&` / `$1`，不触发 `String.replace` 的替换模式展开。
-- 写文件先写唯一临时文件，再 unlink 目标并 rename，避免污染 pnpm store hardlink。
+- 写文件先预写同目录唯一临时文件并保存原始字节/权限，再 rename 提交；任何提交失败都会恢复原始文件，避免半写，也避免污染 pnpm store hardlink。
 - 已退役补丁会还原到上游文本；状态文件 `.dsh-patch-keeper-state.json` 只保存检查缓存和退役 id。
 
 ## 工具
