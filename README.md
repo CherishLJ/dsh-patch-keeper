@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | `dsBotSubagents` | `true` | 允许 `bot.allowSubagents: true` 放行 delegation 工具 |
 | `dsBotManualCompact` | `true` | 包含 parts.js 手动 compact 与 agent-commands.js 命令闸门两个补丁 |
-| `dsBotCheckpointFallback` | `false` | checkpoint 摘要模型回退默认关闭 |
+| `dsBotCheckpointFallback` | `true` | checkpoint 摘要可回退到 Bot 当前模型；设为 false 时撤掉已经打上的补丁 |
 
 ## WorkBuddy
 

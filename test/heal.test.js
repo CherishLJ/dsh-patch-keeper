@@ -85,3 +85,31 @@ test('retired patch is restored to pristine', async () => {
   assert.equal(result.items.find((x) => x.id === bridge.id).action, 'retired-reverted')
   assert.equal(inspectPatch(bridge, join(root, 'node_modules/workbuddy-to-dsh')).state, 'pristine')
 })
+
+test('checkpoint switch keeps legacy text when on and reverts it when off', async () => {
+  const patch = PATCHES.find((item) => item.id === 'ds-bot-checkpoint-fallback')
+  const root = mkdtempSync(join(tmpdir(), 'pk-checkpoint-'))
+  const host = join(root, 'node_modules/ds-bot/src/host')
+  mkdirSync(host, { recursive: true })
+  const legacy = `${patch.edits.map((edit) => edit.legacyVariants[0].find).join('\n')}\n`
+  const file = join(host, 'parts.js')
+  writeFileSync(file, legacy)
+  const dsBot = join(root, 'node_modules/ds-bot')
+  assert.equal(inspectPatch(patch, dsBot).state, 'applied')
+  const kept = await heal(root, {
+    platform: 'linux',
+    settings: { dsBotSubagents: false, dsBotManualCompact: false },
+  })
+  assert.equal(kept.items.find((item) => item.id === patch.id).action, 'noop')
+  assert.equal(readFileSync(file, 'utf8'), legacy)
+  const removed = await heal(root, {
+    platform: 'linux',
+    settings: { dsBotSubagents: false, dsBotManualCompact: false, dsBotCheckpointFallback: false },
+  })
+  const item = removed.items.find((entry) => entry.id === patch.id)
+  assert.equal(item.action, 'reverted', item.detail)
+  const text = readFileSync(file, 'utf8')
+  assert.equal(text.includes('LOCAL PATCH (WSL, 2026-12-07)'), false)
+  for (const edit of patch.edits) assert.equal(text.includes(edit.find), true)
+  assert.equal(inspectPatch(patch, dsBot).state, 'pristine')
+})

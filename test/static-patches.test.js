@@ -147,7 +147,7 @@ test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () 
   assert.equal(byId['ds-bot-allow-subagents'].gate.enabled, true)
   assert.equal(byId['ds-bot-manual-compact'].gate.enabled, true)
   assert.equal(byId['ds-bot-manual-compact-command-gate'].gate.enabled, true)
-  assert.equal(byId['ds-bot-checkpoint-fallback'].gate.enabled, false)
+  assert.equal(byId['ds-bot-checkpoint-fallback'].gate.enabled, true)
   assert.equal(byId['workbuddy-remote-bridge-build'].gate.enabled, true)
   assert.equal((await patchApplicability(PATCHES[4], { profileDir: root, platform: 'win32' })).enabled, false)
 
@@ -156,6 +156,8 @@ test('DS Bot toggles and WorkBuddy platform gate resolve as declared', async () 
   assert.equal(off.find((x) => x.patch.id === 'ds-bot-manual-compact').gate.enabled, false)
   const on = await activePatches({ profileDir: root, platform: 'linux', settings: { dsBotCheckpointFallback: true } })
   assert.equal(on.find((x) => x.patch.id === 'ds-bot-checkpoint-fallback').gate.enabled, true)
+  const offCheckpoint = await activePatches({ profileDir: root, platform: 'linux', settings: { dsBotCheckpointFallback: false } })
+  assert.equal(offCheckpoint.find((x) => x.patch.id === 'ds-bot-checkpoint-fallback').gate.enabled, false)
 })
 
 function profileWithRemoteBridge() {
