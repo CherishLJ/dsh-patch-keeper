@@ -17,7 +17,6 @@
 - `action: status`（默认）：只读检查，并把 Agent Teams 状态并入输出。
 - `action: apply`：应用所有或指定 `id` 的安全补丁。
 - `action: revert`：按 `id` 还原一条补丁。
-- `action: report`：只读快照（bundle 列表、依赖版本、补丁状态、state、consent 条数），不写盘。
 - `refresh: true`：强制重新检查上游 npm 包；默认只读缓存。
 
 ## Team 自动开启

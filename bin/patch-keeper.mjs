@@ -3,14 +3,13 @@
 import { heal } from '../lib/heal.js'
 import { patchApplicability, PATCHES } from '../lib/patches.js'
 import { profileDirFromEnv, packageDir } from '../lib/paths.js'
-import { formatSummary } from '../lib/summary.js'
+import { formatSummary } from '../lib/tool.js'
 import { revertPatch } from '../lib/patch.js'
-import { buildReport, formatReport } from '../lib/report.js'
 
 const argv = process.argv.slice(2)
 const command = argv[0] ?? 'status'
-if (!['status', 'apply', 'revert', 'report'].includes(command)) {
-  console.error('usage: patch-keeper.mjs status|apply|revert|report [--profile-dir DIR] [--id ID] [--refresh] [--dry-run] [--platform linux|win32]')
+if (!['status', 'apply', 'revert'].includes(command)) {
+  console.error('usage: patch-keeper.mjs status|apply|revert [--profile-dir DIR] [--id ID] [--refresh] [--dry-run] [--platform linux|win32]')
   process.exit(2)
 }
 
@@ -32,12 +31,6 @@ for (let i = 1; i < argv.length; i++) {
 if (command === 'revert' && !id) {
   console.error('revert requires --id')
   process.exit(2)
-}
-
-if (command === 'report') {
-  const report = await buildReport(profileDir, { platform })
-  console.log(formatReport(report))
-  process.exit(0)
 }
 
 if (command === 'status' || (command === 'apply' && dryRun)) {

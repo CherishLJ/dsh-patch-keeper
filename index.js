@@ -7,8 +7,7 @@ import { deployRestartSkill } from './lib/deploy-skill.js'
 import { heal } from './lib/heal.js'
 import { resolveProfileDir } from './lib/paths.js'
 import { installTeamAutoEnable } from './lib/team-auto-enable.js'
-import { createPatchKeeperTool } from './lib/tool.js'
-import { formatSummary } from './lib/summary.js'
+import { createPatchKeeperTool, formatSummary } from './lib/tool.js'
 
 export const name = 'patch-keeper'
 export const inject = ['tools']
