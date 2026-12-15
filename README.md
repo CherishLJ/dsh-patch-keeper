@@ -19,9 +19,21 @@
 | `dsBotManualCompact` | `true` | 包含 parts.js 手动 compact 与 agent-commands.js 命令闸门两个补丁 |
 | `dsBotCheckpointFallback` | `true` | checkpoint 摘要可回退到 Bot 当前模型；设为 false 时撤掉已经打上的补丁 |
 
-## WorkBuddy
+## 其它补丁
 
-`workbuddy-remote-bridge-build` 仅在 Linux 且 profile 的 `workbuddy.autoStart === false` 时应用。
+- `ds-bot-consent-stable`（无开关，始终启用）：改 `ds-bot` 的 `evaluateConsent()`，让已有的同意记录直接判 `granted`，不再比较版本、`contentHash`、能力、入口或槽位。DSH 升级和插件更新因此不再要求重新批准；从未批准过（`baseline`）的目标仍按上游逻辑记基线；kill-list、不可校验文件、超哈希上限在比较之前就已决定，不受影响。
+- `workbuddy-remote-bridge-build`：仅在 Linux 且 profile 的 `workbuddy.autoStart === false` 时应用。
+
+## 技能部署
+
+插件按平台自动部署随包技能，用 `VERSION` 做版本闸（目标版本更高或同版本时不覆盖；未带版本的目标目录保留、不覆盖用户改动）。
+
+| 平台 | 技能 |
+| --- | --- |
+| `win32` | `skills/restart-desktop`、`skills/daily-maintenance` |
+| `linux` | `skills/restart-dsh-wsl` |
+
+`daily-maintenance` 是每日插件维护脚本（PowerShell，仅 Windows 使用），部署到 `~/.agents/skills/daily-maintenance/`。
 
 ## 命令行
 
