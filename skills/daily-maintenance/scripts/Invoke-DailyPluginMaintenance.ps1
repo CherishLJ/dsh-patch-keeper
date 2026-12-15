@@ -403,7 +403,7 @@ function Invoke-FinalRestart {
         }
         if ($dsBotVersionChanged) { $why += "ds-bot version changed ($dsBotVersionBefore -> $dsBotVersion)" }
         if ($result.selfHeal -and $result.selfHeal.restartRequired) {
-            $why += if ($DryRun) { 'local self-heal would change runtime files or WorkBuddy .env' } else { 'local self-heal changed runtime files or WorkBuddy .env' }
+            $why += if ($DryRun) { 'local self-heal would change runtime files' } else { 'local self-heal changed runtime files' }
         }
         if ($why.Count -eq 0) {
             Write-Log 'Restart skipped: nothing needs it (all updates are hot-loadable, ds-bot unchanged and patched).'
@@ -414,17 +414,25 @@ function Invoke-FinalRestart {
     if ($DryRun) { Write-Log 'DRY RUN: would restart the desktop client and verify it.'; return 'planned' }
 
 
+    # The helper waits 25s before asking restart-desktop to restart (which adds its own
+    # 5s delay), so the tool returns immediately and the session has time to write its
+    # report before the desktop goes down.
     $detached = Join-Path $env:TEMP ('dsh-final-restart-' + [guid]::NewGuid().ToString('N') + '.ps1')
     $detachedBody = @"
-Start-Sleep -Seconds 8
+Start-Sleep -Seconds 25
 & 'C:\Users\15651\.agents\skills\restart-desktop\scripts\restart-dsh-desktop.ps1' -Mode Restart -LaunchMethod Explorer -AcknowledgeSessionLoss -DelaySeconds 5
 "@
     [System.IO.File]::WriteAllText($detached, $detachedBody, [System.Text.UTF8Encoding]::new($true))
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $child = Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $detached) -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 2
+    $child.Refresh()
+    if ($child.HasExited) {
+        Write-Log "Detached restart helper exited before handoff (exit=$($child.ExitCode)); restart was not scheduled." 'WARN'
+        return 'failed'
+    }
     Write-Log "Detached restart dispatched without Windows Task Scheduler (pid=$($child.Id), helper=$detached)."
-    Start-Sleep -Seconds 12
-    Write-Log 'Restart handoff accepted; this scheduled session will end when the desktop restarts.'
+    Write-Log 'Restart handoff accepted; the desktop will restart in about 30 seconds.'
     return 'dispatched'
 }
 
@@ -526,8 +534,8 @@ try {
     }
     Assert-DsBotConfig
 
-    # 唯一自愈入口：ds-bot 补丁 + WorkBuddy 桥 .env，插件加载时也调用同一个引擎。
-    Write-Log 'Running unified self-heal (ds-bot patch + WorkBuddy bridge fallback).'
+    # 唯一自愈入口：patch-keeper apply（ds-bot 等本地补丁），插件加载时也调用同一个引擎。
+    Write-Log 'Running unified self-heal (patch-keeper apply).'
     $result.selfHeal = Invoke-LocalPatchSelfHeal
 
     Write-Log 'Step 5: restart the desktop client only when required.'

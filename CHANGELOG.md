@@ -17,6 +17,7 @@
 
 - 开关关闭时还原已打上的补丁：`heal` 在 gate 关闭且磁盘仍是补丁版时执行 revert（之前会保留补丁，`status` 的结论也会误导）。dry-run 下报告 `would-revert`。
 - `partsEdit` 调用中多余的第 5 个实参（PR #1）。
+- `daily-maintenance`：重启交接改为 helper 等 25s 再调 `restart-desktop`（加自身 5s 延迟），主脚本只确认子进程存活（2s）就返回 `dispatched` —— 之前主脚本睡 12s、重启约 13s 后发生，只给汇报留 ~1s；同时去掉 Windows 上永远不执行的 WorkBuddy 兜底措辞。
 
 ## 3.0.0 — 2026-12-14
 
