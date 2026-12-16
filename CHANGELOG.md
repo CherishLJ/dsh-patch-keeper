@@ -2,6 +2,12 @@
 
 本文件记录 `dsh-patch-keeper` 的行为变化。版本号跟随 `package.json`；`skills/*/VERSION` 是各技能自己的部署版本闸。
 
+## 未发布（基于 v3.0.0，2026-12-17）
+
+### 变更
+
+- `daily-maintenance` 3.1.2：Windows 桌面已卸掉 ds-bot 和 patch-keeper。脚本不再做 ds-bot 预检、配置断言和 patch-keeper 自愈；更新列表里再出现这两个名字就记为 `skipped-retired`，不安装。补丁表本身没改，WSL 仍用现有补丁。
+
 ## 未发布（基于 v3.0.0，2026-12-15）
 
 ### 新增

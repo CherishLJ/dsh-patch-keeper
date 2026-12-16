@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$ProfileDir = 'C:\Users\15651\.dsh\profiles\desktop',
     [string]$RestartScript = 'C:\Users\15651\.agents\skills\restart-desktop\scripts\restart-dsh-desktop.ps1',
@@ -35,8 +35,6 @@ function Copy-Backup {
         $src = Join-Path $ProfileDir $name
         if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $BackupDir $name) }
     }
-    $tools = Join-Path $ProfileDir 'node_modules\ds-bot\src\host\tools.js'
-    if (Test-Path -LiteralPath $tools) { Copy-Item -LiteralPath $tools -Destination (Join-Path $BackupDir 'ds-bot-tools.js') }
     Write-Log "Upgrade backup: $BackupDir"
 }
 
@@ -284,113 +282,6 @@ function Update-OneFromRegistry {
     }
     return [pscustomobject]$row
 }
-function Test-DsBotTarget([string]$Version) {
-    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('dsh-dsbot-preflight-' + [guid]::NewGuid().ToString('N'))
-    try {
-        $null = New-Item -ItemType Directory -Force -Path $temp
-        Write-Log "Preflight: downloading ds-bot@$Version to an isolated directory"
-        $out = & $Npm pack "ds-bot@$Version" --ignore-scripts --json --registry=https://mirrors.cloud.tencent.com/npm/ --pack-destination $temp 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ('npm pack failed: ' + ($out | Out-String)) }
-        $jsonLines = @($out | Where-Object { "$_" -match '^\s*[\{\[]' })
-        $parsed = $null
-        foreach ($line in $jsonLines) { try { $parsed = $line | ConvertFrom-Json } catch { } }
-        $filename = if ($parsed -and $parsed.filename) { $parsed.filename } else { @(Get-ChildItem $temp -Filter '*.tgz' | Select-Object -First 1).Name }
-        if (-not $filename) { throw 'npm pack produced no tarball.' }
-        & tar.exe -xzf (Join-Path $temp $filename) -C $temp
-        if ($LASTEXITCODE -ne 0) { throw 'tar extraction failed.' }
-
-        # 与插件自愈共用同一份补丁定义与 inspect 实现，避免两边锚点漂移。
-        # 载体已统一到 @local/dsh-patch-keeper：它按 package 分组，逐条 patch 检查。
-        $pluginRoot = Join-Path $ProfileDir 'node_modules\@local\dsh-patch-keeper'
-        $patchModule = Join-Path $pluginRoot 'lib\patches.js'
-        $inspectModule = Join-Path $pluginRoot 'lib\patch.js'
-        if (-not (Test-Path -LiteralPath $patchModule) -or -not (Test-Path -LiteralPath $inspectModule)) {
-            throw 'dsh-patch-keeper is not installed; cannot preflight ds-bot.'
-        }
-        $runner = Join-Path $temp 'run.mjs'
-        $js = @"
-import { PATCHES } from 'file:///$($patchModule -replace '\\','/')'
-import { inspectPatch } from 'file:///$($inspectModule -replace '\\','/')'
-const packageDir = process.argv[2]
-const mine = PATCHES.filter((p) => p.package === 'ds-bot')
-if (mine.length === 0) throw new Error('no ds-bot patch definitions')
-const rows = []
-for (const patch of mine) {
-  const r = inspectPatch(patch, packageDir)
-  rows.push({ id: patch.id, state: r.state, files: r.files })
-}
-console.log(JSON.stringify({ rows }))
-"@
-        [System.IO.File]::WriteAllText($runner, $js, [System.Text.UTF8Encoding]::new($false))
-        $pkgDir = Join-Path $temp 'package'
-        $verdictJson = & $Node $runner $pkgDir 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) { throw "ds-bot preflight runner failed: $($verdictJson.Trim())" }
-        $start = $verdictJson.IndexOf('{')
-        $end = $verdictJson.LastIndexOf('}')
-        if ($start -lt 0 -or $end -lt $start) { throw "ds-bot preflight produced no JSON: $($verdictJson.Trim())" }
-        $verdict = $verdictJson.Substring($start, $end - $start + 1) | ConvertFrom-Json
-        # 只有每条补丁都还锚在上游原文（pristine）时，升级后才能被重新打上。
-        $broken = @($verdict.rows | Where-Object { $_.state -ne 'pristine' })
-        if ($broken.Count -gt 0) {
-            $detail = ($broken | ForEach-Object { "$($_.id)=$($_.state)" }) -join ', '
-            throw "The new ds-bot version no longer matches the local patches: $detail"
-        }
-        Write-Log "Preflight PASS: ds-bot@$Version anchors pristine for $($verdict.rows.Count) patch(es)"
-        return $true
-    } finally {
-        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-
-function Invoke-LocalPatchSelfHeal {
-    # 补丁载体已统一到 @local/dsh-patch-keeper（v3，静态补丁表 + CLI）。
-    # 它自带 apply/status/revert，不再需要在这里拼一个 runner 去调旧引擎。
-    $cli = Join-Path $ProfileDir 'node_modules\@local\dsh-patch-keeper\bin\patch-keeper.mjs'
-    if (-not (Test-Path -LiteralPath $cli)) {
-        Write-Log 'dsh-patch-keeper not installed; skipping self-heal.' 'WARN'
-        return @{ state = 'unavailable'; items = @(); conflicts = @(); restartRequired = $false }
-    }
-    $argv = @($cli, 'apply', '--profile-dir', $ProfileDir)
-    if ($DryRun) { $argv += '--dry-run' }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $Node
-    $psi.Arguments = ($argv | ForEach-Object { '"' + $_ + '"' }) -join ' '
-    $psi.WorkingDirectory = $ProfileDir
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $psi.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
-    $process = [System.Diagnostics.Process]::Start($psi)
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
-    $process.WaitForExit()
-    $text = (($stdout + "`n" + $stderr).Trim())
-    foreach ($line in ($text -split "`n" | Where-Object { $_.Trim() })) { Write-Log "  self-heal: $($line.Trim())" }
-    if ($process.ExitCode -ne 0) {
-        return @{ state = 'failed'; error = $text; items = @(); conflicts = @(); restartRequired = $false }
-    }
-    # 只有真正写入磁盘时才需要重启宿主把它们读进来。
-    $changed = ($text -match '(?m): (applied|reverted|applied-with-conflict)')
-    return @{
-        state = 'ok'
-        changed = $changed
-        conflicts = @($text -split "`n" | Where-Object { $_ -match 'conflict' })
-        items = @($text -split "`n" | Where-Object { $_.Trim() })
-        restartRequired = $changed
-    }
-}
-
-function Assert-DsBotConfig {
-    $file = Join-Path $ProfileDir 'cordis.patch.yml'
-    $text = Get-Content -LiteralPath $file -Raw -Encoding UTF8
-    if ($text -notmatch '(?m)^- id:\s*bot\s*$' -or $text -notmatch '(?m)^\s+allowSubagents:\s*true\s*$') {
-        throw 'cordis.patch.yml does not enable bot.allowSubagents=true; refusing to restart with an inconsistent configuration.'
-    }
-    Write-Log 'ds-bot config verified: allowSubagents=true.'
-}
-
 function Invoke-FinalRestart {
     if ($NoRestart) {
         Write-Log 'Restart skipped: -NoRestart was given.'
@@ -401,12 +292,8 @@ function Invoke-FinalRestart {
         foreach ($u in @($result.updates)) {
             if ($u.activationState -eq 'restart') { $why += "$($u.name) needs a restart" }
         }
-        if ($dsBotVersionChanged) { $why += "ds-bot version changed ($dsBotVersionBefore -> $dsBotVersion)" }
-        if ($result.selfHeal -and $result.selfHeal.restartRequired) {
-            $why += if ($DryRun) { 'local self-heal would change runtime files' } else { 'local self-heal changed runtime files' }
-        }
         if ($why.Count -eq 0) {
-            Write-Log 'Restart skipped: nothing needs it (all updates are hot-loadable, ds-bot unchanged and patched).'
+            Write-Log 'Restart skipped: nothing needs it (all updates are hot-loadable).'
             return 'not-needed'
         }
         Write-Log "Restart needed: $($why -join '; ')."
@@ -441,11 +328,6 @@ $result = [ordered]@{
     profile = $ProfileDir; backup = $BackupDir; updates = @(); status = 'running'
 }
 
-# 条件重启用的状态（Step 3/4 填，Step 5 读）。
-$dsBotVersionChanged = $false
-$dsBotVersionBefore = ''
-$dsBotVersion = ''
-
 try {
     Write-Log "===== Daily plugin maintenance started (dryRun=$DryRun) ====="
     if (-not $DryRun) { Copy-Backup }
@@ -475,13 +357,10 @@ try {
         foreach ($pkg in @($summary.packages)) {
             if ($pkg.name -eq 'dshmarket') { continue }
             $beforeVersion = Get-InstalledVersion $pkg.name
-            if ($pkg.name -eq 'ds-bot' -and $pkg.latestVersion -ne $beforeVersion) {
-                $safe = $false
-                try { $safe = Test-DsBotTarget $pkg.latestVersion } catch { Write-Log "ds-bot update skipped: $($_.Exception.Message)" 'WARN' }
-                if (-not $safe) {
-                    $result.updates += [pscustomobject]@{ name = 'ds-bot'; from = $beforeVersion; target = $pkg.latestVersion; status = 'skipped-incompatible-patch' }
-                    continue
-                }
+            if ($pkg.name -eq 'ds-bot' -or $pkg.name -eq '@local/dsh-patch-keeper') {
+                Write-Log "$($pkg.name) update skipped: desktop retirement leaves it uninstalled."
+                $result.updates += [pscustomobject]@{ name = $pkg.name; from = $beforeVersion; target = $pkg.latestVersion; status = 'skipped-retired' }
+                continue
             }
             $result.updates += Update-One -Name $pkg.name -Installed $pkg.installedVersion -Target $pkg.latestVersion
         }
@@ -509,45 +388,19 @@ try {
             $row = $null
             try { $row = Get-RegistryUpdate $name } catch { Write-Log "$name 查询失败：$($_.Exception.Message)" 'WARN' }
             if (-not $row) { continue }
-            if ($name -eq 'ds-bot') {
-                $safe = $false
-                try { $safe = Test-DsBotTarget $row.latest } catch { Write-Log "ds-bot update skipped: $($_.Exception.Message)" 'WARN' }
-                if (-not $safe) {
-                    $result.updates += [pscustomobject]@{ name = 'ds-bot'; from = $row.installed; target = $row.latest; status = 'skipped-incompatible-patch'; channel = 'registry' }
-                    continue
-                }
+            if ($name -eq 'ds-bot' -or $name -eq '@local/dsh-patch-keeper') {
+                Write-Log "$name registry update skipped: desktop retirement leaves it uninstalled."
+                $result.updates += [pscustomobject]@{ name = $name; from = $row.installed; target = $row.latest; status = 'skipped-retired'; channel = 'registry' }
+                continue
             }
             $result.updates += Update-OneFromRegistry -Name $row.name -Installed $row.installed -Target $row.latest
         }
     }
 
-    Write-Log 'Step 4: verify ds-bot version/config, then run unified self-heal.'
-    $dsBotVersion = Get-InstalledVersion 'ds-bot'
-    if (-not $dsBotVersion) { throw 'ds-bot is not installed in this profile.' }
-    Write-Log "Installed ds-bot: $dsBotVersion"
-    $dsBotVersionChanged = $false
-    foreach ($u in @($result.updates)) {
-        if ($u.name -eq 'ds-bot' -and $u.status -eq 'ok' -and $u.from -ne $u.target) {
-            $dsBotVersionBefore = $u.from
-            $dsBotVersionChanged = $true
-        }
-    }
-    Assert-DsBotConfig
-
-    # 唯一自愈入口：patch-keeper apply（ds-bot 等本地补丁），插件加载时也调用同一个引擎。
-    Write-Log 'Running unified self-heal (patch-keeper apply).'
-    $result.selfHeal = Invoke-LocalPatchSelfHeal
-
-    Write-Log 'Step 5: restart the desktop client only when required.'
+    Write-Log 'Step 4: restart the desktop client only when required.'
     $result.restart = Invoke-FinalRestart
-    $patchConflicts = @($result.selfHeal.conflicts).Count -gt 0
-    $selfHealError = $result.selfHeal.state -in @('failed', 'error')
     $result.status = if ($DryRun) {
         'dry-run-ok'
-    } elseif ($patchConflicts) {
-        'completed-with-patch-conflicts'
-    } elseif ($selfHealError) {
-        'completed-with-selfheal-errors'
     } elseif (@($result.updates | Where-Object status -eq 'failed').Count -gt 0) {
         'completed-with-update-failures'
     } else {
