@@ -2,6 +2,13 @@
 
 本文件记录 `dsh-patch-keeper` 的行为变化。版本号跟随 `package.json`；`skills/*/VERSION` 是各技能自己的部署版本闸。
 
+## 3.0.1 — 2026-12-24
+
+### 修复
+
+- `ds-bot-allow-subagents`：适配 `ds-bot` 0.4.15 新增的 `toolStep` 过滤块（原锚点命中 2 处导致 conflict）；补丁引擎新增 `optional: true` edit 支持，按需补齐 `toolStep` 子代理放行且保持旧登记表 marker 唯一，测试覆盖 0.4.15 fixture。
+- `ds-bot` 补丁上游验证与分支版本对齐：发布 `3.0.1` 并同步 `main`、`workbuddy-wsl-win-bridge`、`unify-v3`。
+
 ## 未发布（基于 v3.0.0，2026-12-17）
 
 ### 变更
